@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Gestione Bombole SIAD</title>
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/jquery.dataTables.min.css">
+<script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.24.2.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+<script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script> 
+<style>
+body {
+  font-family: "Segoe UI", sans-serif;
+  background-color: #0b1d0b;
+  color: #d4f8d4;
+  margin: 20px;
+}
+h1, h2, h3 { color: #7efc82; }
+button, input, select {
+  background-color: #163d16;
+  color: #d4f8d4;
+  border: 1px solid #3b803b;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 4px;
+  cursor: pointer;
+}
+button:hover { background-color: #1e5320; }
+button:disabled { background-color: #0b1d0b; color: #3b803b; cursor: default; }
+
+table.dataTable tbody tr {
+  background-color: #112811 !important;
+  color: #c8f5c8;
+}
+table.dataTable tbody tr td { border-color: #275127; }
+#charts {
+  display: flex; flex-wrap: wrap; gap: 40px; margin-top: 30px;
+}
+.chart-container {
+  background-color: #132c13;
+  padding: 15px;
+  border-radius: 10px;
+  flex: 1; min-width: 400px;
+  box-shadow: 0 0 10px #1a5a1a;
+}
+#insertForm, #typeDashboard {
+  background-color: #102710;
+  padding: 15px;
+  border-radius: 10px;
+  margin-top: 20px;
+  box-shadow: 0 0 10px #1a5a1a;
+}
+#reader {
+  width: 250px;
+  margin-top: 10px;
+  border: 2px solid #3b803b;
+  border-radius: 8px;
+}
+.ingresso { color: #00ff66; font-weight: bold; }
+.uscita { color: #ff4444; font-weight: bold; }
+
+#typeDashboard {
+    display: none;
+}
+</style>
+</head>
+<body>
+
+<h1>Dashboard Gestione Bombole</h1>
+
+<input type="file" id="csvFile" multiple accept=".csv">
+<button onclick="loadFiles()">📂 Carica CSV</button>
+<button onclick="exportCSV()">📤 Esporta Tutti</button>
+<input type="text" id="searchBox" placeholder="🔍 Cerca bombola...">
+<button onclick="searchCylinder()">🔎 Cerca Bombola</button>
+
+<hr style="border: 1px solid #1a5a1a; margin: 15px 0;">
+
+<div>
+  <button id="btnShowMain" onclick="toggleView('main')" disabled>🏠 Dashboard Movimenti</button>
+  <button id="btnShowTypes" onclick="toggleView('types')">⚙️ Gestione Tipi Bombola</button>
+</div>
+
+<div id="typeDashboard">
+    <h2>Gestione Tipi Bombole</h2>
+    <input type="text" id="newTypeInput" placeholder="Nuovo Tipo: Es. Azoto 7L">
+    <button onclick="addType()">➕ Aggiungi Tipo</button>
+    <p>I tipi gestiti qui alimentano il menu a tendina "Tipo Bombola".</p>
+    <table id="tableTypes" class="display" style="width:100%">
+        <thead>
+            <tr>
+                <th>Tipo Bombola</th>
+                <th>Azione</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+
+<div id="mainDashboard">
+
+    <h2>Inserisci Nuovo Movimento</h2>
+    <div id="insertForm">
+      <label>Codice Bombola:</label>
+      <input type="text" id="codiceBombola" placeholder="Digita o Scansiona"><br>
+      
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeScan(this)">
+      <button onclick="document.getElementById('cameraInput').click();">📸 Usa Fotocamera (iOS/Immagine)</button>
+      
+      <label>Tipo Bombola:</label>
+      <select id="tipoBombola">
+        </select><br>
+      <label>Data Movimento:</label>
+      <input type="date" id="dataMovimento"><br>
+      <label>Tipo Movimento:</label>
+      <select id="tipoMovimento">
+        <option value="Ingresso">Ingresso</option>
+        <option value="Uscita">Uscita</option>
+      </select><br>
+      <label>Quantità:</label>
+      <input type="number" id="quantita" value="1" min="1"><br>
+      <label>Note:</label>
+      <input type="text" id="note"><br>
+      <button onclick="addMovimento()">➕ Aggiungi Movimento</button>
+      <button onclick="saveToLocal()">💾 Salva Dato</button>
+      
+      <h3>Scanner Barcode (Web in tempo reale)</h3>
+      <p style="color: #ffc107; font-weight: bold;">⚠️ **ATTENZIONE:** Lo scanner in tempo reale (sotto) richiede **HTTPS** per funzionare su dispositivi mobili.</p>
+      <button onclick="startScanner()">📷 Avvia Scanner</button>
+      <div id="reader"></div>
+    </div>
+
+    <h2>Movimentazioni</h2>
+    <table id="tableMovimenti" class="display" style="width:100%">
+      <thead>
+        <tr>
+          <th>Codice Bombola</th>
+          <th>Tipo</th>
+          <th>Data</th>
+          <th>Movimento</th>
+          <th>Quantità</th>
+          <th>Note</th>
+          <th>Azione</th> </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div id="charts">
+      <div class="chart-container">
+        <h3>Ingressi / Uscite per Data</h3>
+        <div id="chartMovimenti"></div>
+      </div>
+      <div class="chart-container">
+        <h3>Saldo per Tipo Bombola</h3>
+        <div id="chartTipo"></div>
+      </div>
+    </div>
+
+</div>
+
+<script>
+// Variabili globali e inizializzazione dei dati
+let allData = JSON.parse(localStorage.getItem("bomboleData") || "[]");
+
+let cylinderTypes = JSON.parse(localStorage.getItem("cylinderTypes") || '[]');
+if (cylinderTypes.length === 0) { 
+    cylinderTypes = [
+        { id: 1, name: "Argon 5L" },
+        { id: 2, name: "CO2 10L" },
+        { id: 3, name: "Azoto 7L" },
+        { id: 4, name: "Misto 20L" },
+        { id: 5, name: "Ossigeno 50L" }
+    ];
+    saveTypesToLocal(); 
+}
+
+// Inizializzazione delle librerie scanner
+const codeReader = new ZXing.BrowserCodeReader();
+const scanner = new Html5Qrcode("reader");
+let scannerActive = false;
+
+
+// --- FUNZIONI DATI E TABELLE (OMESSE PER BREVITÀ) ---
+
+function toggleView(view) {
+  const main = document.getElementById('mainDashboard');
+  const types = document.getElementById('typeDashboard');
+  const btnMain = document.getElementById('btnShowMain');
+  const btnTypes = document.getElementById('btnShowTypes');
+
+  if (view === 'main') {
+    main.style.display = 'block';
+    types.style.display = 'none';
+    btnMain.disabled = true;
+    btnTypes.disabled = false;
+    updateTable();
+    updateCharts();
+  } else if (view === 'types') {
+    main.style.display = 'none';
+    types.style.display = 'block';
+    btnMain.disabled = false;
+    btnTypes.disabled = true;
+    updateTypesTable();
+  }
+}
+
+function saveTypesToLocal() {
+    localStorage.setItem("cylinderTypes", JSON.stringify(cylinderTypes));
+    updateTypesTable();
+    initializeTypeDropdown();
+}
+
+function addType() {
+    const newTypeName = document.getElementById('newTypeInput').value.trim();
+    if (!newTypeName) return alert("Inserisci il nome del tipo di bombola.");
+    
+    if (cylinderTypes.some(type => type.name.toLowerCase() === newTypeName.toLowerCase())) {
+        return alert(`Il tipo '${newTypeName}' è già presente.`);
+    }
+
+    const newId = cylinderTypes.length > 0 ? Math.max(...cylinderTypes.map(t => t.id)) + 1 : 1;
+    
+    cylinderTypes.push({ id: newId, name: newTypeName });
+    document.getElementById('newTypeInput').value = ''; 
+    saveTypesToLocal();
+    alert(`Tipo '${newTypeName}' aggiunto con successo!`);
+}
+
+function deleteType(id) {
+    const typeToDelete = cylinderTypes.find(t => t.id === id);
+    if (!typeToDelete) return;
+    
+    if (confirm(`Sei sicuro di voler eliminare il tipo: ${typeToDelete.name}?`)) {
+        cylinderTypes = cylinderTypes.filter(type => type.id !== id);
+        saveTypesToLocal();
+        alert(`Tipo '${typeToDelete.name}' eliminato.`);
+    }
+}
+
+function updateTypesTable() {
+    if ($.fn.dataTable.isDataTable('#tableTypes')) {
+        $('#tableTypes').DataTable().clear().destroy();
+        $('#tableTypes tbody').empty(); 
+    }
+
+    const tableBody = document.querySelector('#tableTypes tbody');
+    tableBody.innerHTML = ''; 
+
+    cylinderTypes.map(type => {
+        const row = tableBody.insertRow();
+        row.insertCell(0).textContent = type.name;
+        const actionCell = row.insertCell(1);
+        actionCell.innerHTML = `<button onclick="deleteType(${type.id})" style="background-color: #7b1e1e; border-color: #a44f4f;">🗑️ Elimina</button>`;
+    });
+
+    $('#tableTypes').DataTable({
+        paging: false,
+        searching: false,
+        info: false,
+        order: [[0, 'asc']]
+    });
+}
+
+function initializeTypeDropdown() {
+  const select = document.getElementById('tipoBombola');
+  select.innerHTML = ''; 
+  cylinderTypes.map(type => type.name).forEach(name => {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    select.appendChild(option);
+  });
+}
+
+function loadFiles() {
+  const files = document.getElementById('csvFile').files;
+  if (files.length === 0) return alert("Seleziona almeno un CSV!");
+
+  let loaded = 0;
+  for (const file of files) {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: function(results) {
+        allData = allData.concat(results.data);
+        loaded++;
+        if (loaded === files.length) {
+          saveToLocal();
+          updateTable();
+          updateCharts();
+        }
+      }
+    });
+  }
+}
+
+/**
+ * Funzione per Aggiungere Movimento. 
+ * Restituirà true se l'aggiunta ha avuto successo, false altrimenti.
+ */
+function addMovimento(silent = false) {
+  const codice = document.getElementById('codiceBombola').value || '';
+  if (!codice) {
+    if (!silent) alert("Inserisci un codice bombola!");
+    return false;
+  }
+  
+  const newRow = {
+    "Codice Bombola": codice,
+    "Tipo Bombola": document.getElementById('tipoBombola').value || '',
+    "Data Movimento": document.getElementById('dataMovimento').value || new Date().toISOString().split('T')[0],
+    "Tipo Movimento": document.getElementById('tipoMovimento').value,
+    "Quantità": document.getElementById('quantita').value,
+    "Note": document.getElementById('note').value
+  };
+  
+  allData.push(newRow);
+  saveToLocal();
+  updateTable();
+  updateCharts();
+  
+  if (!silent) {
+    alert(`Movimento aggiunto manualmente per la bombola: ${codice}`);
+  } else {
+    // Pulisce il campo solo dopo la registrazione automatica
+    document.getElementById('codiceBombola').value = '';
+  }
+
+  return true;
+}
+
+function searchCylinder() {
+  const searchCode = document.getElementById('searchBox').value;
+  if (!searchCode) return alert("Inserisci un codice bombola nella casella di ricerca.");
+
+  let saldo = 0;
+  let movements = 0;
+  allData.forEach(row => {
+    if (row['Codice Bombola'] === searchCode) {
+      movements++;
+      const q = parseInt(row['Quantità']) || 0;
+      saldo += (row['Tipo Movimento'] === 'Ingresso' ? q : -q);
+    }
+  });
+
+  if (movements > 0) {
+    alert(`Bombola ${searchCode} trovata. Saldo attuale: ${saldo}. Totale movimenti: ${movements}.`);
+  } else {
+    alert(`Bombola ${searchCode} non trovata.`);
+  }
+
+  $('#tableMovimenti').DataTable().search(searchCode).draw();
+}
+
+function modifyMovimento(index) {
+  const movement = allData[index];
+  const oldType = movement['Tipo Movimento'];
+  const newType = oldType === 'Ingresso' ? 'Uscita' : 'Ingresso';
+
+  if (confirm(`Sei sicuro di voler cambiare il movimento per la bombola ${movement['Codice Bombola']} del ${movement['Data Movimento']} da ${oldType} a ${newType}?`)) {
+    allData[index]['Tipo Movimento'] = newType;
+    saveToLocal();
+    updateTable();
+    updateCharts();
+    alert(`Movimento modificato in ${newType} per la bombola ${movement['Codice Bombola']}.`);
+  }
+}
+
+function deleteMovimento(index) {
+    const movement = allData[index];
+    if (confirm(`Sei sicuro di voler ELIMINARE il movimento per la bombola ${movement['Codice Bombola']} (${movement['Tipo Bombola']}) del ${movement['Data Movimento']} (${movement['Tipo Movimento']})?`)) {
+        allData.splice(index, 1);
+        saveToLocal();
+        updateTable();
+        updateCharts();
+        alert(`Movimento per la bombola ${movement['Codice Bombola']} eliminato.`);
+    }
+}
+
+function editMovimento(index) {
+    const movement = allData[index];
+    
+    const newCodice = prompt("Modifica Codice Bombola:", movement['Codice Bombola']);
+    if (newCodice === null) return; 
+    
+    const newTipo = prompt("Modifica Tipo Bombola:", movement['Tipo Bombola']);
+    if (newTipo === null) return;
+    
+    const newData = prompt("Modifica Data Movimento (YYYY-MM-DD):", movement['Data Movimento']);
+    if (newData === null) return;
+    
+    const newQuantita = prompt("Modifica Quantità:", movement['Quantità']);
+    if (newQuantita === null || isNaN(parseInt(newQuantita)) || parseInt(newQuantita) < 1) return alert("Quantità non valida.");
+    
+    const newNote = prompt("Modifica Note:", movement['Note']);
+    if (newNote === null) return;
+
+    allData[index]['Codice Bombola'] = newCodice.trim();
+    allData[index]['Tipo Bombola'] = newTipo.trim();
+    allData[index]['Data Movimento'] = newData.trim();
+    allData[index]['Quantità'] = parseInt(newQuantita.trim());
+    allData[index]['Note'] = newNote.trim();
+
+    saveToLocal();
+    updateTable();
+    updateCharts();
+    alert(`Dettagli movimento per la bombola ${newCodice} modificati.`);
+}
+
+function saveToLocal() {
+  localStorage.setItem("bomboleData", JSON.stringify(allData));
+}
+
+function exportCSV() {
+  if (allData.length === 0) return alert("Nessun dato da esportare!");
+  const csv = Papa.unparse(allData);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  const today = new Date().toISOString().split('T')[0];
+  link.download = `data/movimenti_bombole_${today}.csv`;
+  link.click();
+}
+
+function updateTable() {
+  if ($.fn.dataTable.isDataTable('#tableMovimenti')) {
+    $('#tableMovimenti').DataTable().clear().destroy();
+  }
+
+  const tableData = allData.map((row, index) => ({...row, _index: index})); 
+
+  const table = $('#tableMovimenti').DataTable({
+    data: tableData, 
+    columns: [
+      { data: 'Codice Bombola' },
+      { data: 'Tipo Bombola' },
+      { data: 'Data Movimento' },
+      { data: 'Tipo Movimento', render: data => data === "Ingresso"
+          ? '<span class="ingresso">Ingresso</span>'
+          : '<span class="uscita">Uscita</span>' },
+      { data: 'Quantità' },
+      { data: 'Note' },
+      {
+          data: '_index',
+          render: (data, type, row) => `
+            <button onclick="modifyMovimento(${data})" title="Cambia Ingresso/Uscita">🔄 Ing/Usc</button>
+            <button onclick="editMovimento(${data})" style="background-color: #3b803b;" title="Modifica Codice, Tipo, Data, Quantità, Note">✏️ Modifica Dettagli</button>
+            <button onclick="deleteMovimento(${data})" style="background-color: #7b1e1e; border-color: #a44f4f;" title="Elimina l'intero movimento">🗑️ Elimina</button>
+          `,
+          orderable: false
+      }
+    ],
+    order: [[2, 'asc']],
+    pageLength: 10
+  });
+
+  $('#searchBox').off('keyup').on('keyup', function() {
+    table.search(this.value).draw();
+  });
+}
+
+function updateCharts() {
+  const dateMap = {};
+  allData.forEach(row => {
+    const date = row['Data Movimento'];
+    if (!dateMap[date]) dateMap[date] = { Ingresso: 0, Uscita: 0 };
+    const q = parseInt(row['Quantità']) || 0;
+    dateMap[date][row['Tipo Movimento']] += q;
+  });
+
+  const dates = Object.keys(dateMap).sort();
+  const ingressi = dates.map(d => dateMap[d].Ingresso);
+  const uscite = dates.map(d => dateMap[d].Uscita);
+
+  Plotly.newPlot('chartMovimenti', [
+    { x: dates, y: ingressi, type: 'bar', name: 'Ingressi', marker: { color: '#00ff66' } },
+    { x: dates, y: uscite, type: 'bar', name: 'Uscite', marker: { color: '#ff4444' } }
+  ], { barmode: 'group', paper_bgcolor: '#132c13', plot_bgcolor: '#132c13', font: { color: '#d4f8d4' } });
+
+  const tipoMap = {};
+  allData.forEach(row => {
+    const tipo = row['Tipo Bombola'];
+    if (!tipoMap[tipo]) tipoMap[tipo] = 0;
+    const q = parseInt(row['Quantità']) || 0;
+    tipoMap[tipo] += (row['Tipo Movimento'] === 'Ingresso' ? q : -q);
+  });
+
+  Plotly.newPlot('chartTipo', [{
+    x: Object.keys(tipoMap),
+    y: Object.values(tipoMap),
+    type: 'bar',
+    marker: { color: '#7efc82' }
+  }], { paper_bgcolor: '#132c13', plot_bgcolor: '#132c13', font: { color: '#d4f8d4' } });
+}
+
+// --- Funzione per Scansione Nativa iOS (ORA DECODIFICA E REGISTRA AUTOMATICAMENTE) ---
+function handleNativeScan(input) {
+    if (input.files.length === 0) return;
+
+    const file = input.files[0];
+    
+    const image = new Image();
+    image.src = URL.createObjectURL(file);
+    
+    image.onload = function() {
+        // Usa ZXing per decodificare il codice a barre dall'immagine
+        codeReader.decodeFromImageElement(image)
+            .then((result) => {
+                document.getElementById('codiceBombola').value = result.text;
+                
+                // REGISTRAZIONE AUTOMATICA QUI
+                const success = addMovimento(true); 
+                
+                if (success) {
+                    alert(`✅ Registrazione IN ARCHIVIO automatica di: ${result.text}. Verificare i dettagli in alto.`);
+                }
+            })
+            .catch((err) => {
+                console.error("Errore di decodifica immagine:", err);
+                alert("Nessun codice a barre/QR trovato nell'immagine o codice non supportato.");
+            })
+            .finally(() => {
+                URL.revokeObjectURL(image.src); 
+                input.value = ''; 
+            });
+    };
+    
+    image.onerror = function() {
+        alert("Errore nel caricamento dell'immagine.");
+        URL.revokeObjectURL(image.src); 
+        input.value = '';
+    };
+}
+
+
+// --- Scanner Barcode (Web per Android/PC, richiede HTTPS - ORA REGISTRA AUTOMATICAMENTE) ---
+function startScanner() {
+    // 1. Logica di interruzione se attivo
+    if (scannerActive) {
+        scanner.stop().then(() => {
+            scannerActive = false;
+            document.getElementById('reader').innerHTML = '';
+            alert("Scanner disattivato.");
+        }).catch(err => {
+            console.error("Errore nel fermare lo scanner:", err);
+        });
+        return;
+    }
+    
+    // Controllo HTTPS essenziale
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        alert("ERRORE: Lo scanner in tempo reale richiede la connessione HTTPS! Usa il pulsante '📸 Usa Fotocamera' come alternativa.");
+        return; 
+    }
+
+    // 2. Logica di avvio
+    Html5Qrcode.getCameras().then(devices => {
+        if (devices && devices.length) {
+            
+            const rearCamera = devices.find(device => device.label.toLowerCase().includes('back')) || devices[0];
+            const cameraId = rearCamera ? rearCamera.id : devices[0].id;
+
+            scanner.start(
+                cameraId, 
+                { fps: 10, qrbox: 200 },
+                decodedText => {
+                    // Successo nella scansione
+                    document.getElementById('codiceBombola').value = decodedText;
+                    
+                    // REGISTRAZIONE AUTOMATICA QUI
+                    const success = addMovimento(true); 
+
+                    scanner.stop().then(() => {
+                        scannerActive = false;
+                        document.getElementById('reader').innerHTML = '';
+                        if (success) {
+                            alert(`✅ Registrazione IN ARCHIVIO automatica di: ${decodedText}.`);
+                        }
+                    }).catch(err => {
+                        console.error("Errore nel fermare lo scanner:", err);
+                    });
+                },
+                errorMessage => {
+                    // Ignora errori minori
+                }
+            ).then(() => {
+                scannerActive = true;
+                alert("Scanner Web avviato. Inquadra il codice a barre.");
+            }).catch(err => {
+                scannerActive = false;
+                console.error("Errore nell'avvio dello scanner:", err);
+                document.getElementById('reader').innerHTML = '⚠️ Errore Avvio Fotocamera.';
+                alert("IMPOSSIBILE AVVIARE LA FOTOCAMERA.");
+            });
+        } else {
+            alert("Nessuna fotocamera trovata sul dispositivo.");
+        }
+    }).catch(err => {
+        console.error("Errore nel recupero delle fotocamere:", err);
+        alert("Errore di sistema nell'accesso alla fotocamera.");
+    });
+}
+
+// --- Inizializzazione ---
+updateTypesTable(); 
+initializeTypeDropdown(); 
+toggleView('main'); 
+</script>
+
+</body>
+</html>
